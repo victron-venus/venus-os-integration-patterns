@@ -538,6 +538,55 @@ def candidate_provenance(
     )
 
 
+def stable_prepare_base(
+    gh: rc.GitHub,
+    inputs: dict[str, object],
+    info: dict[str, object],
+    run: dict[str, object],
+    policy: dict[str, object],
+    channel: str,
+) -> tuple[str, dict[str, object] | None, dict[str, object] | None]:
+    """Select the accepted RC version, or return an unchanged-bytes fast path result."""
+    rc.require_reviewers(gh)
+    candidate, parent = verified_rc(gh, inputs.get("rc_tag"), info, run)
+    base = cast(str, candidate["version"])
+    if (
+        cast(dict[str, object], policy["versioning"])["promotion"]
+        == "promote-bytes"
+    ):
+        rc.require(
+            cast(
+                dict[str, object],
+                cast(
+                    dict[str, object],
+                    cast(dict[str, object], candidate["source_policy"])["data"],
+                ).get("versioning", {}),
+            ).get("promotion")
+            != "final-build",
+            "A final-build RC cannot be promoted unchanged",
+        )
+        return base, parent, {
+            "channel": channel,
+            "version": base,
+            "build": "false",
+            "plan_artifact": "",
+        }
+    rc.require(
+        candidate["source_sha"] == cast(str, run["head_sha"]),
+        "Final build requires the accepted RC at current HEAD; "
+        "create a new RC after source/recipe changes",
+    )
+    candidate_plan = candidate.get("version_plan")
+    rc.require(
+        candidate_plan
+        and cast(dict[str, object], candidate_plan).get("promotion")
+        == "final-build",
+        "Final build requires an RC created under the same versioned policy",
+    )
+    version_plan.validate_plan(candidate_plan, policy, cast(str, run["head_sha"]))
+    return base, parent, None
+
+
 def prepare(args: argparse.Namespace) -> dict[str, object]:
     """Freeze one durable plan before any platform build consumes version files."""
     inputs = event_inputs()
@@ -571,43 +620,9 @@ def prepare(args: argparse.Namespace) -> dict[str, object]:
     )
     parent = None
     if channel == "stable":
-        rc.require_reviewers(gh)
-        candidate, parent = verified_rc(gh, inputs.get("rc_tag"), info, run)
-        base = cast(str, candidate["version"])
-        if (
-            cast(dict[str, object], policy["versioning"])["promotion"]
-            == "promote-bytes"
-        ):
-            rc.require(
-                cast(
-                    dict[str, object],
-                    cast(
-                        dict[str, object],
-                        cast(dict[str, object], candidate["source_policy"])["data"],
-                    ).get("versioning", {}),
-                ).get("promotion")
-                != "final-build",
-                "A final-build RC cannot be promoted unchanged",
-            )
-            return {
-                "channel": channel,
-                "version": base,
-                "build": "false",
-                "plan_artifact": "",
-            }
-        rc.require(
-            candidate["source_sha"] == cast(str, run["head_sha"]),
-            "Final build requires the accepted RC at current HEAD; "
-            "create a new RC after source/recipe changes",
-        )
-        candidate_plan = candidate.get("version_plan")
-        rc.require(
-            candidate_plan
-            and cast(dict[str, object], candidate_plan).get("promotion")
-            == "final-build",
-            "Final build requires an RC created under the same versioned policy",
-        )
-        version_plan.validate_plan(candidate_plan, policy, cast(str, run["head_sha"]))
+        base, parent, reused = stable_prepare_base(gh, inputs, info, run, policy, channel)
+        if reused is not None:
+            return reused
     else:
         base = client.resolve_version(policy, cast(str, inputs.get("version", "")))
     version_plan.check_base_versions(Path.cwd(), policy, base)
@@ -698,6 +713,107 @@ def fuzz_manifest_fields(
     }
 
 
+def publication_gates(
+    gh: rc.GitHub,
+    plan: dict[str, object],
+    info: dict[str, object],
+    run: dict[str, object],
+    channel: str,
+    parent: dict[str, object] | None,
+) -> dict[str, object] | None:
+    """Recheck reservation, reviewers and supersession before the first public write."""
+    verify_reservation(gh, plan, cast(int, run["id"]), parent)
+    if channel == "stable":
+        rc.require_reviewers(gh)
+    return cast(dict[str, object] | None, rc.superseded_candidate(gh, info, run, channel))
+
+
+def verify_automatic_source_snapshot(
+    source_ref: tuple[str, object],
+    info: dict[str, object],
+    run: dict[str, object],
+) -> None:
+    """Require the captured default branch to still point at this run's source commit."""
+    captured = source_ref[1]
+    rc.require(
+        isinstance(captured, dict)
+        and captured.get("ref") == f"refs/heads/{info['default_branch']}"
+        and isinstance(captured.get("object"), dict)
+        and cast(dict[str, object], captured["object"]).get("type") == "commit"
+        and cast(dict[str, object], captured["object"]).get("sha") == run["head_sha"],
+        "Default branch moved before source snapshot",
+    )
+
+
+def stable_publish_parent(
+    gh: rc.GitHub,
+    plan: dict[str, object],
+    info: dict[str, object],
+    run: dict[str, object],
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
+    """Require the final-build plan, reviewers and the matching accepted RC."""
+    rc.require(
+        plan["promotion"] == "final-build",
+        "Stable build must explicitly select final-build",
+    )
+    rc.require_reviewers(gh)
+    candidate, parent = verified_rc(gh, event_inputs().get("rc_tag"), info, run)
+    rc.require(
+        candidate["source_sha"] == cast(str, plan["source_sha"])
+        and candidate["version"] == cast(str, plan["base_version"]),
+        "Final build differs from the accepted RC source/base",
+    )
+    rc.require(
+        cast(dict[str, object], candidate.get("version_plan", {})).get("promotion")
+        == "final-build",
+        "Accepted RC does not permit a final rebuild",
+    )
+    return candidate, parent
+
+
+def build_manifest(
+    info: dict[str, object],
+    snapshot: dict[str, object],
+    policy: dict[str, object],
+    plan: dict[str, object],
+    channel: str,
+    run: dict[str, object],
+    assets: list[dict[str, object]],
+    receipts: list[dict[str, object]],
+    package_versions: dict[str, object],
+    parent: dict[str, object] | None,
+    validation_receipts: list[dict[str, object]],
+) -> dict[str, object]:
+    """Assemble the immutable manifest exactly as the accepted evidence records it."""
+    manifest: dict[str, object] = {
+        "schema": 1,
+        "repository": info["full_name"],
+        "version": cast(str, plan["base_version"]),
+        "channel": channel,
+        "tag": cast(str, plan["tag"]),
+        "source_sha": cast(str, plan["source_sha"]),
+        "source_policy": snapshot,
+        "workflow_path": rc.WORKFLOW,
+        "run_id": cast(int, run["id"]),
+        "run_attempt": cast(int, run["run_attempt"]),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "assets": assets,
+        "version_plan": plan,
+        "plan_sha256": version_plan.plan_digest(plan),
+        "build_receipts": [
+            {"name": value["name"], "sha256": value["sha256"]} for value in receipts
+        ],
+        "package_versions": package_versions,
+    }
+    if parent:
+        manifest["derived_from_rc"] = parent
+    selected_profile = rc.validation_profile(policy, channel)
+    if selected_profile is not None:
+        manifest["validation_profile"] = selected_profile
+    manifest.update(fuzz_manifest_fields(policy, channel, validation_receipts))
+    return manifest
+
+
 # Keep the immutable evidence and final public mutation in the same operation.
 # pylint: disable-next=too-many-locals
 def publish_versioned(args: argparse.Namespace) -> dict[str, object]:
@@ -709,23 +825,9 @@ def publish_versioned(args: argparse.Namespace) -> dict[str, object]:
     policy = cast(dict[str, object], snapshot["data"])
     version_plan.validate_plan(plan, policy, cast(str, run["head_sha"]))
     parent = None
+    candidate: dict[str, object] | None = None
     if channel == "stable":
-        rc.require(
-            plan["promotion"] == "final-build",
-            "Stable build must explicitly select final-build",
-        )
-        rc.require_reviewers(gh)
-        candidate, parent = verified_rc(gh, event_inputs().get("rc_tag"), info, run)
-        rc.require(
-            candidate["source_sha"] == cast(str, plan["source_sha"])
-            and candidate["version"] == cast(str, plan["base_version"]),
-            "Final build differs from the accepted RC source/base",
-        )
-        rc.require(
-            cast(dict[str, object], candidate.get("version_plan", {})).get("promotion")
-            == "final-build",
-            "Accepted RC does not permit a final rebuild",
-        )
+        candidate, parent = stable_publish_parent(gh, plan, info, run)
     verify_reservation(gh, plan, cast(int, run["id"]), parent)
     rc.ensure_absent(gh, cast(str, plan["tag"]))
     if channel in {"beta", "rc"}:
@@ -745,41 +847,16 @@ def publish_versioned(args: argparse.Namespace) -> dict[str, object]:
         verify_required_build_receipts(receipts, policy)
         rc.verify_required_signatures(stage, gh.repo, cast(str, plan["source_sha"]))
         if parent:
-            verify_final_toolchains(gh, candidate, receipts)
+            verify_final_toolchains(gh, cast(dict[str, object], candidate), receipts)
         package_versions = verify_declared_artifacts(stage, policy, plan)
-        manifest: dict[str, object] = {
-            "schema": 1,
-            "repository": info["full_name"],
-            "version": cast(str, plan["base_version"]),
-            "channel": channel,
-            "tag": cast(str, plan["tag"]),
-            "source_sha": cast(str, plan["source_sha"]),
-            "source_policy": snapshot,
-            "workflow_path": rc.WORKFLOW,
-            "run_id": cast(int, run["id"]),
-            "run_attempt": cast(int, run["run_attempt"]),
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "assets": assets,
-            "version_plan": plan,
-            "plan_sha256": version_plan.plan_digest(plan),
-            "build_receipts": [
-                {"name": value["name"], "sha256": value["sha256"]} for value in receipts
-            ],
-            "package_versions": package_versions,
-        }
-        if parent:
-            manifest["derived_from_rc"] = parent
-        selected_profile = rc.validation_profile(policy, channel)
-        if selected_profile is not None:
-            manifest["validation_profile"] = selected_profile
-        manifest.update(fuzz_manifest_fields(policy, channel, validation_receipts))
+        manifest = build_manifest(
+            info, snapshot, policy, plan, channel, run, assets, receipts,
+            package_versions, parent, validation_receipts,
+        )
         content = rc.json_bytes(manifest)
         (stage / rc.MANIFEST).write_bytes(content)
         # Recheck immediately before the first public release mutation.
-        verify_reservation(gh, plan, cast(int, run["id"]), parent)
-        if channel == "stable":
-            rc.require_reviewers(gh)
-        superseded = rc.superseded_candidate(gh, info, run, channel)
+        superseded = publication_gates(gh, plan, info, run, channel, parent)
         if superseded:
             return superseded
         rc.check_workflow_publication(gh, cast(str, plan["source_sha"]))
@@ -810,15 +887,7 @@ def publish_versioned(args: argparse.Namespace) -> dict[str, object]:
         source_ref = (source_path, gh.api(source_path))
         automatic = (run["event"], channel) in {("push", "beta"), ("schedule", "nightly")}
         if automatic:
-            captured = source_ref[1]
-            rc.require(
-                isinstance(captured, dict)
-                and captured.get("ref") == f"refs/heads/{info['default_branch']}"
-                and isinstance(captured.get("object"), dict)
-                and cast(dict[str, object], captured["object"]).get("type") == "commit"
-                and cast(dict[str, object], captured["object"]).get("sha") == run["head_sha"],
-                "Default branch moved before source snapshot",
-            )
+            verify_automatic_source_snapshot(source_ref, info, run)
 
         def confirm_automatic_source() -> None:
             rc.require(rc.repository_info(gh)["default_branch"] == info["default_branch"],
