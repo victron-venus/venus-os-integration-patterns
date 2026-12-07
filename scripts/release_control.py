@@ -31,7 +31,7 @@ import zipfile
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import BinaryIO, TypedDict, cast
+from typing import BinaryIO, NoReturn, TypedDict, cast
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 WORKFLOW = ".github/workflows/release-pipeline.yml"
@@ -39,6 +39,9 @@ GITHUB_HOSTNAME = "github.com"
 MANIFEST = "release-manifest.json"
 POLICY = ".release-policy.json"
 EVIDENCE = Path(".release-evidence") / MANIFEST
+# Shared identifier labels keep the diagnostic wording identical everywhere.
+RELEASE_ID = "release ID"
+RUN_ID = "run ID"
 
 
 class AssetRestriction(TypedDict):
@@ -231,11 +234,10 @@ class CreateReadback:
                                     "Create pagination repository ID changed")
                         next_pages.append(page + 1)
             require(len(next_pages) <= 1, "Duplicate next-page link")
-            if not next_pages:
-                if len(values) < 100:
-                    return records
-                # A full page without Link is not proof of EOF. Probe the next
-                # explicit page within the same request/time/byte limits.
+            if not next_pages and len(values) < 100:
+                return records
+            # A full page without Link is not proof of EOF. Probe the next
+            # explicit page within the same request/time/byte limits.
             require(bool(values), "Empty create inventory page has a successor")
             page += 1
 
@@ -415,6 +417,36 @@ class GitHub:
         if os.environ.get("RELEASE_REQUIRE_WORKFLOW_SCOPE"):
             self.verify_publication_permissions()
 
+    def _release_create_timeout(self, error: subprocess.TimeoutExpired) -> NoReturn:
+        """Classify a timed-out create as a denial or an ambiguous outcome."""
+        if (self._denied_partial_read(error.stdout or b"", error.stderr or b"")
+                or re.match(rb"HTTP/(?:1\.[01]|2(?:\.0)?) 4\d\d(?:\s|$)", error.stdout or b"")):
+            raise GitHubError("Release create timed out with a denial") from error
+        raise AmbiguousCreate("Release create response timed out") from error
+
+    def _create_transport_state(
+        self, result: subprocess.CompletedProcess[bytes]
+    ) -> tuple[bool, bool]:
+        """Report explicit denial and response-loss evidence for a create."""
+        denied = (self._denied_partial_read(result.stdout or b"", result.stderr or b"")
+                  or bool(re.match(rb"HTTP/(?:1\.[01]|2(?:\.0)?) 4\d\d(?:\s|$)", result.stdout or b"")))
+        decode_failure = result.returncode == 1 and bool(re.search(
+            rb"(?:^|:\s*)unexpected end of JSON input\s*$", result.stderr or b""))
+        return denied, self._transient_read_failure(result) or decode_failure
+
+    @staticmethod
+    def _parse_created_release(raw: bytes) -> JSONObject:
+        """Parse the created release, retaining typed ambiguity for lost JSON."""
+        try:
+            release = parse_json(raw, "release create")
+        except ReleaseError as error:
+            # Duplicate keys/semantic failures are not response-loss permission.
+            if isinstance(error.__cause__, (json.JSONDecodeError, UnicodeDecodeError)):
+                raise AmbiguousCreate("Release create response JSON was lost") from error
+            raise
+        require(isinstance(release, dict), "Invalid release create response")
+        return cast(JSONObject, release)
+
     def create_release_once(self, body: JSONObject) -> JSONObject:
         """Versioned create only: retain typed ambiguity, never replay the POST."""
         command = ["gh", "api", "--hostname", GITHUB_HOSTNAME, "--include",
@@ -424,15 +456,8 @@ class GitHub:
                 command, input=json_bytes(body), capture_output=True, check=False, timeout=120,
             )
         except subprocess.TimeoutExpired as error:
-            if (self._denied_partial_read(error.stdout or b"", error.stderr or b"")
-                    or re.match(rb"HTTP/(?:1\.[01]|2(?:\.0)?) 4\d\d(?:\s|$)", error.stdout or b"")):
-                raise GitHubError("Release create timed out with a denial") from error
-            raise AmbiguousCreate("Release create response timed out") from error
-        denied = (self._denied_partial_read(result.stdout or b"", result.stderr or b"")
-                  or bool(re.match(rb"HTTP/(?:1\.[01]|2(?:\.0)?) 4\d\d(?:\s|$)", result.stdout or b"")))
-        decode_failure = result.returncode == 1 and bool(re.search(
-            rb"(?:^|:\s*)unexpected end of JSON input\s*$", result.stderr or b""))
-        transport = self._transient_read_failure(result) or decode_failure
+            self._release_create_timeout(error)
+        denied, transport = self._create_transport_state(result)
         try:
             status, raw = github_http_response(result.stdout or b"")
         except GitHubError as error:
@@ -445,29 +470,41 @@ class GitHub:
                 200 <= status < 300 and transport):
             raise AmbiguousCreate(f"Release create outcome is ambiguous (HTTP {status})")
         require(result.returncode == 0 and status == 201, "Unexpected release create outcome")
-        try:
-            release = parse_json(raw, "release create")
-        except ReleaseError as error:
-            # Duplicate keys/semantic failures are not response-loss permission.
-            if isinstance(error.__cause__, (json.JSONDecodeError, UnicodeDecodeError)):
-                raise AmbiguousCreate("Release create response JSON was lost") from error
-            raise
-        require(isinstance(release, dict), "Invalid release create response")
-        return cast(JSONObject, release)
+        return self._parse_created_release(raw)
 
-    def verify_publication_permissions(self) -> None:
-        """Fail before writes unless a classic token can publish historical workflows.
+    @staticmethod
+    def _split_probe_response(stdout: bytes) -> tuple[bytes, bytes]:
+        """Split a permission-probe response into its header and body bytes."""
+        headers, separator, body = stdout.replace(b"\r\n", b"\n").partition(b"\n\n")
+        require(bool(separator), "Publication token permission headers are missing")
+        return headers, body
 
-        Only permission headers and repository access are inspected. Never print
-        the token, response body or authentication diagnostics from this probe.
-        Fine-grained tokens do not expose verifiable OAuth scopes and fail closed.
-        """
-        self.workflow_scope_verified = False
+    @staticmethod
+    def _oauth_scopes(headers: bytes) -> set[str]:
+        """Collect the OAuth scopes advertised by the permission probe."""
+        scopes: set[str] = set()
+        for line in headers.decode("utf-8", errors="replace").splitlines():
+            key, colon, value = line.partition(":")
+            if colon and key.lower() == "x-oauth-scopes":
+                scopes.update(item.strip() for item in value.split(","))
+        return scopes
+
+    def _publication_repository(self, body: bytes) -> JSONObject:
+        """Require the probe body to describe this writable repository."""
+        repository = parse_json(body, "publication repository permission probe")
         require(
-            os.environ.get("RELEASE_REQUIRE_WORKFLOW_SCOPE") == "true"
-            and bool(os.environ.get("GH_TOKEN")),
-            "Publication token is missing or its permission probe is not enabled",
+            isinstance(repository, dict)
+            and isinstance(repository.get("full_name"), str)
+            and repository["full_name"].lower() == self.repo.lower()
+            and isinstance(repository.get("private"), bool)
+            and isinstance(repository.get("permissions"), dict)
+            and repository["permissions"].get("push") is True,
+            "Publication token cannot write the expected repository",
         )
+        return cast(JSONObject, repository)
+
+    def _permission_probe(self) -> subprocess.CompletedProcess[bytes]:
+        """Run the fixed read-only token probe selected by the operator's PATH."""
         # Developer/CI toolchain selected by the invoking operator via PATH.
         result = subprocess.run(  # nosec B603, B607
             [
@@ -485,26 +522,24 @@ class GitHub:
             check=False,
         )
         require(result.returncode == 0, "Publication token permission probe failed")
-        headers, separator, body = result.stdout.replace(b"\r\n", b"\n").partition(
-            b"\n\n"
-        )
-        require(bool(separator), "Publication token permission headers are missing")
-        scopes: set[str] = set()
-        for line in headers.decode("utf-8", errors="replace").splitlines():
-            key, colon, value = line.partition(":")
-            if colon and key.lower() == "x-oauth-scopes":
-                scopes.update(item.strip() for item in value.split(","))
-        repository = parse_json(body, "publication repository permission probe")
+        return result
+
+    def verify_publication_permissions(self) -> None:
+        """Fail before writes unless a classic token can publish historical workflows.
+
+        Only permission headers and repository access are inspected. Never print
+        the token, response body or authentication diagnostics from this probe.
+        Fine-grained tokens do not expose verifiable OAuth scopes and fail closed.
+        """
+        self.workflow_scope_verified = False
         require(
-            isinstance(repository, dict)
-            and isinstance(repository.get("full_name"), str)
-            and repository["full_name"].lower() == self.repo.lower()
-            and isinstance(repository.get("private"), bool)
-            and isinstance(repository.get("permissions"), dict)
-            and repository["permissions"].get("push") is True,
-            "Publication token cannot write the expected repository",
+            os.environ.get("RELEASE_REQUIRE_WORKFLOW_SCOPE") == "true"
+            and bool(os.environ.get("GH_TOKEN")),
+            "Publication token is missing or its permission probe is not enabled",
         )
-        repository = cast(JSONObject, repository)
+        headers, body = self._split_probe_response(self._permission_probe().stdout)
+        scopes = self._oauth_scopes(headers)
+        repository = self._publication_repository(body)
         require(
             "workflow" in scopes
             and (
@@ -768,7 +803,7 @@ class GitHub:
     def upload(self, tag: str, path: Path, *, release_id: int) -> None:
         """Upload once to the transaction's known draft, without tag lookup."""
         require(TAG_RE.fullmatch(tag), "Unsupported release upload tag")
-        release_id = positive(release_id, "release ID")
+        release_id = positive(release_id, RELEASE_ID)
         require(
             path.is_absolute() and NAME_RE.fullmatch(path.name), "Unsafe upload path"
         )
@@ -1430,7 +1465,7 @@ def validate_run(
             run.get("status") == "in_progress", "Publication run is not in progress"
         )
     if gate:
-        release_gate_ready(gh, positive(run.get("id"), "run ID"), sha, attempt)
+        release_gate_ready(gh, positive(run.get("id"), RUN_ID), sha, attempt)
 
 
 # Execution identity is deliberately checked again on every fresh response.
@@ -1930,7 +1965,7 @@ def _reconcile_created_release(
             "Release inventory changed during readback")
     matches = [row for row in second if row.get("tag_name") == payload["tag_name"]]
     require(len(matches) == 1, "Create readback requires one matching release")
-    release_id = positive(matches[0].get("id"), "release ID")
+    release_id = positive(matches[0].get("id"), RELEASE_ID)
 
     def checked_release(value: object) -> JSONObject:
         require(isinstance(value, dict), "Invalid create readback release")
@@ -2002,7 +2037,7 @@ def _publish_prepared(
         release.get("draft") is True and release.get("tag_name") == tag,
         "Unexpected draft release response",
     )
-    release_id = positive(release.get("id"), "release ID")
+    release_id = positive(release.get("id"), RELEASE_ID)
     for path in sorted(directory.iterdir()):
         gh.upload(tag, path, release_id=release_id)
     uploaded = gh.pages(f"releases/{release_id}/assets")
@@ -2090,7 +2125,7 @@ def candidate(args: argparse.Namespace) -> JSONObject:
         "Source SHA must be a full lowercase 40-character commit SHA",
     )
     run_id, attempt = (
-        positive(args.run_id, "run ID"),
+        positive(args.run_id, RUN_ID),
         positive(args.run_attempt, "run attempt"),
     )
     info = repository_info(gh)
@@ -2482,7 +2517,7 @@ def promote(args: argparse.Namespace) -> JSONObject:
         ),
         "Promotion requires a strict vX.Y.Z-rc.N tag",
     )
-    current_id = positive(args.run_id, "run ID")
+    current_id = positive(args.run_id, RUN_ID)
     info = repository_info(gh)
     wait_for_executing_run(
         gh,
