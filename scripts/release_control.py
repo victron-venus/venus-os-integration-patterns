@@ -2216,6 +2216,44 @@ def _validate_manifest_plan(manifest: JSONObject, base_version: str) -> None:
     )
 
 
+def read_manifest_input(path: Path) -> bytes:
+    """Read a caller-supplied manifest only from a reviewed writable root.
+
+    The CLI accepts a local manifest for structural verification. Resolve it
+    against the checkout, the system temporary directory or the runner's
+    ``RUNNER_TEMP`` so a relative or absolute argument cannot escape those
+    locations, name a symlink, or read a Git directory.
+    """
+    require(".." not in path.parts, "Manifest path cannot contain parent traversal")
+    require(
+        not any(part.casefold() == ".git" for part in path.parts),
+        "Manifest path cannot name a Git directory",
+    )
+    roots = [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]
+    runner_temp = os.environ.get("RUNNER_TEMP")
+    if runner_temp:
+        roots.append(Path(runner_temp).resolve())
+    candidate = path if path.is_absolute() else roots[0] / path
+    require(not candidate.is_symlink(), "Manifest path cannot be a symlink")
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError as error:
+        raise ReleaseError("Manifest path does not exist") from error
+    require(
+        any(resolved.is_relative_to(root) for root in roots),
+        "Manifest must be inside the checkout or the runner temp directory",
+    )
+    require(
+        not any(part.casefold() == ".git" for part in resolved.parts),
+        "Manifest path cannot name a Git directory",
+    )
+    require(resolved.is_file() and not resolved.is_symlink(), "Manifest must be a regular file")
+    require(resolved.stat().st_nlink == 1, "Manifest cannot be a hard link")
+    data = resolved.read_bytes()
+    require(len(data) <= 2_000_000, "Manifest is unreasonably large")
+    return data
+
+
 # pylint: disable-next=too-many-locals
 def validate_manifest(
     raw: bytes, repo: str, rc_tag: str, allow_final: bool = False
@@ -2649,7 +2687,7 @@ def main(argv: list[str] | None = None) -> int:
                 "sequence": next_sequence(GitHub(args.repo), args.version, args.channel)
             }
         else:
-            result = validate_manifest(args.manifest.read_bytes(), args.repo, args.rc)
+            result = validate_manifest(read_manifest_input(args.manifest), args.repo, args.rc)
         emit_result(result)
         return 0
     except (ReleaseError, OSError, KeyError, TypeError) as exc:
