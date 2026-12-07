@@ -1792,6 +1792,32 @@ def _write_input_evidence(root, output_path, policy, plan, result):
     )
 
 
+def _rooted_input(root: Path, path: Path, label: str) -> Path:
+    """Confine a caller-supplied version input file to the resolved checkout.
+
+    ``--root`` is trusted; ``--plan`` and ``--policy`` are caller supplied and
+    must resolve to a regular file inside it, without parent traversal,
+    symbolic links or a Git directory.
+    """
+    require(".." not in path.parts, f"Version plan {label} cannot contain parent traversal")
+    root = root.resolve()
+    candidate = path if path.is_absolute() else root / path
+    require(not candidate.is_symlink(), f"Version plan {label} cannot be a symlink")
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError as error:
+        raise VersionError(f"Version plan {label} does not exist") from error
+    require(
+        resolved.is_relative_to(root) and resolved.is_file() and not resolved.is_symlink(),
+        f"Version plan {label} must be a regular file inside the repository",
+    )
+    require(
+        not any(part.casefold() == ".git" for part in resolved.relative_to(root).parts),
+        f"Version plan {label} cannot name a Git directory",
+    )
+    return resolved
+
+
 def main(argv=None):  # pylint: disable=too-many-locals
     """Apply or check a frozen plan without allocating release identity."""
     args = list(sys.argv[1:] if argv is None else argv)
@@ -1815,17 +1841,11 @@ def main(argv=None):  # pylint: disable=too-many-locals
     options = parser.parse_args(args)
     try:
         root = options.root.resolve(strict=True)
-        policy_path = (
-            options.policy if options.policy.is_absolute() else root / options.policy
-        )
-        policy = json.loads(policy_path.read_bytes())
+        policy = json.loads(_rooted_input(root, options.policy, "policy").read_bytes())
         if options.command == "check-base":
             result = check_base_versions(root, policy, options.version)
         else:
-            plan_path = (
-                options.plan if options.plan.is_absolute() else root / options.plan
-            )
-            plan = json.loads(plan_path.read_bytes())
+            plan = json.loads(_rooted_input(root, options.plan, "plan").read_bytes())
             validate_plan(plan, policy)
             verify_checkout(root, policy, plan)
             result = sync_versions(root, policy, plan, check=options.check)
