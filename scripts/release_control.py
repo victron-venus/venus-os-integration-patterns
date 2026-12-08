@@ -257,7 +257,7 @@ class CreateReadback:
                 r"/repositories/([1-9][0-9]*)/" + re.escape(path), target.path
             )
             require(numeric is not None, "Unexpected create pagination path")
-            require(numeric is not None and int(numeric[1]) == self._repository_identity(),
+            require(int(numeric[1]) == self._repository_identity(),
                     "Create pagination repository ID changed")
 
     def _repository_identity(self) -> int:
