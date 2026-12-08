@@ -105,6 +105,13 @@ API_PATHS = {
     "PATCH": (r"releases/[1-9]\d*",),
     "PUT": (r"contents/release-version-state\.json",),
 }
+# Canonical JSON framing for page reads prevents a malformed page body from
+# spoofing the next --include HTTP header when a later request fails.
+API_MODE_ARGS = {
+    "json": [],
+    "pages": ["--paginate", "--jq", "tojson"],
+    "asset": ["-H", "Accept: application/octet-stream"],
+}
 SHA256_PATTERN = r"[0-9a-f]{64}"
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,199}\Z")
@@ -609,46 +616,12 @@ class GitHub:
             all(part not in {".", ".."} for part in unquote(path).split("/")),
             "API endpoint cannot traverse repository paths",
         )
+        body = self._validated_body(method, body)
         require(
-            (method == "GET" and body is None)
-            or (method in {"POST", "PATCH", "PUT"} and isinstance(body, dict)),
-            "API body does not match its method",
+            mode in API_MODE_ARGS and (mode == "json" or method == "GET"), "Invalid API mode"
         )
-        if method == "PUT":
-            body = cast(JSONObject, body)
-            require(
-                body.get("branch") == "release-version-state"
-                and set(body) <= {"branch", "content", "message", "sha"},
-                "Ledger writes must target the dedicated state branch",
-            )
-        modes = {
-            "json": [],
-            # Canonical JSON framing prevents a malformed page body from spoofing
-            # the next --include HTTP header when a later request fails.
-            "pages": ["--paginate", "--jq", "tojson"],
-            "asset": ["-H", "Accept: application/octet-stream"],
-        }
-        require(
-            mode in modes and (mode == "json" or method == "GET"), "Invalid API mode"
-        )
-        endpoint = f"{self.base}/{path}".rstrip("/")
-        if mode == "pages":
-            # Large job pages can fail for partially rerun reusable workflows.
-            # Keep --paginate so smaller responses retain the full inventory.
-            page_size = 20 if path.endswith("/jobs") else 100
-            endpoint += ("&" if "?" in endpoint else "?") + f"per_page={page_size}"
-        method_args = {
-            "GET": ["--method", "GET"],
-            "POST": ["--method", "POST"],
-            "PATCH": ["--method", "PATCH"],
-            "PUT": ["--method", "PUT"],
-        }[method]
-        command = [
-            "gh", "api", "--hostname", GITHUB_HOSTNAME, "--include",
-            *method_args, *modes[mode],
-            *(["--input", "-"] if body is not None else []),
-            "--", endpoint,
-        ]
+        endpoint = self._endpoint(self.base, path, mode)
+        command = self._command(endpoint, method, mode, body)
         # Retry whole GET responses only. Existing download APIs remain unchanged;
         # publication writes are never replayed.
         if method == "GET":
@@ -663,6 +636,52 @@ class GitHub:
             check=False,
         )
         return self.response(result, f"{method} {endpoint}", github_http_response(result.stdout))
+
+    @staticmethod
+    def _validated_body(method: str, body: JSONObject | None) -> JSONObject | None:
+        """Match the body to its method and pin the dedicated ledger write target."""
+        require(
+            (method == "GET" and body is None)
+            or (method in {"POST", "PATCH", "PUT"} and isinstance(body, dict)),
+            "API body does not match its method",
+        )
+        if method != "PUT":
+            return body
+        ledger = cast(JSONObject, body)
+        require(
+            ledger.get("branch") == "release-version-state"
+            and set(ledger) <= {"branch", "content", "message", "sha"},
+            "Ledger writes must target the dedicated state branch",
+        )
+        return ledger
+
+    @staticmethod
+    def _endpoint(base: str, path: str, mode: str) -> str:
+        """Build the positional endpoint and append the bounded page size."""
+        endpoint = f"{base}/{path}".rstrip("/")
+        if mode == "pages":
+            # Large job pages can fail for partially rerun reusable workflows.
+            # Keep --paginate so smaller responses retain the full inventory.
+            page_size = 20 if path.endswith("/jobs") else 100
+            endpoint += ("&" if "?" in endpoint else "?") + f"per_page={page_size}"
+        return endpoint
+
+    @staticmethod
+    def _command(endpoint: str, method: str, mode: str,
+                 body: JSONObject | None) -> list[str]:
+        """Assemble the fixed argument vector for one API call."""
+        method_args = {
+            "GET": ["--method", "GET"],
+            "POST": ["--method", "POST"],
+            "PATCH": ["--method", "PATCH"],
+            "PUT": ["--method", "PUT"],
+        }[method]
+        return [
+            "gh", "api", "--hostname", GITHUB_HOSTNAME, "--include",
+            *method_args, *API_MODE_ARGS[mode],
+            *(["--input", "-"] if body is not None else []),
+            "--", endpoint,
+        ]
 
     @staticmethod
     def _denied_read_diagnostic(stderr: bytes, *, include_status: bool = True) -> bool:
