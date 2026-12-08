@@ -95,6 +95,25 @@ if Path('scripts/release_fuzz.py').is_file():
 """
         self.run_python("-c", script)
 
+    def test_fuzz_argv_accepts_only_literal_tokens(self):
+        script = """
+import json
+from pathlib import Path
+from scripts import release_fuzz
+config = json.loads(Path('.github/fuzz.json').read_text())
+for command in config['setup'] + [target['command'] for target in config['targets']]:
+    assert release_fuzz.reviewed_argv(command) == command, command
+for command in ([], ['sh', '-c', 'echo hi'], ['python', 'a b'], ['python', 'a;b'],
+                ['python', '$(id)']):
+    try:
+        release_fuzz.reviewed_argv(command)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('Accepted a non-literal fuzz command')
+"""
+        self.run_python("-c", script)
+
     def test_standalone_importlib_loads(self):
         script = """
 import importlib.util

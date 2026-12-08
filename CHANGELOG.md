@@ -4,6 +4,7 @@
 
 ### Changed
 
+- confine release-tool CLI paths and fuzz argv to reviewed inputs; reduce static-analysis complexity in the release helpers.
 - keep local instruction files out of git.
 - add a navigation index for docs/.
 - add line-ending and language attributes.
