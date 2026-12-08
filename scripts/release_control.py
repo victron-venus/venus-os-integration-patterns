@@ -191,55 +191,81 @@ class CreateReadback:
         page = 1
         while True:
             values, header = self.get(f"{path}?per_page=100&page={page}")
-            require(isinstance(values, list) and len(values) <= 100, "Invalid create inventory page")
-            values = cast(list[object], values)
-            for value in values:
-                require(isinstance(value, dict), "Invalid create inventory record")
-                value = cast(JSONObject, value)
-                identity = positive(value.get("id"), "inventory ID")
-                require(identity not in seen, "Duplicate create inventory ID")
-                seen.add(identity)
-                records.append(value)
-            links = [line.split(b":", 1)[1].strip() for line in header.splitlines()
-                     if line.lower().startswith(b"link:")]
-            require(len(links) <= 1, "Duplicate pagination header")
-            next_pages = []
-            if links:
-                for link in links[0].decode("ascii").split(","):
-                    match = re.fullmatch(r'\s*<([^<>]+)>;\s*rel="(next|prev|first|last)"\s*', link)
-                    require(match is not None, "Invalid create pagination link")
-                    if match and match[2] == "next":
-                        target = urlsplit(match[1])
-                        require(target.scheme == "https" and target.netloc == "api.github.com"
-                                and not target.fragment
-                                and parse_qs(target.query, strict_parsing=True, keep_blank_values=True)
-                                == {"per_page": ["100"], "page": [str(page + 1)]},
-                                "Unexpected create pagination target")
-                        if target.path != f"/repos/{self.repo}/{path}":
-                            numeric = re.fullmatch(
-                                r"/repositories/([1-9][0-9]*)/" + re.escape(path), target.path
-                            )
-                            require(numeric is not None, "Unexpected create pagination path")
-                            if self.repository_id is None:
-                                info = self.json("")
-                                require(isinstance(info, dict), "Invalid readback repository metadata")
-                                info = cast(JSONObject, info)
-                                name, identity = info.get("full_name"), info.get("id")
-                                require(isinstance(name, str) and bool(REPO_RE.fullmatch(name))
-                                        and name.casefold() == self.repo.casefold()
-                                        and type(identity) is int and identity > 0,
-                                        "Create readback repository identity changed")
-                                self.repository_id = cast(int, identity)
-                            require(numeric is not None and int(numeric[1]) == self.repository_id,
-                                    "Create pagination repository ID changed")
-                        next_pages.append(page + 1)
-            require(len(next_pages) <= 1, "Duplicate next-page link")
-            if not next_pages and len(values) < 100:
+            page_values = self._page_records(values, seen, records)
+            next_pages = self._next_pages(self._link_values(header), path, page)
+            if not next_pages and len(page_values) < 100:
                 return records
             # A full page without Link is not proof of EOF. Probe the next
             # explicit page within the same request/time/byte limits.
-            require(bool(values), "Empty create inventory page has a successor")
+            require(bool(page_values), "Empty create inventory page has a successor")
             page += 1
+
+    @staticmethod
+    def _page_records(values: object, seen: set[int],
+                      records: list[JSONObject]) -> list[object]:
+        """Append one validated inventory page and reject duplicate IDs."""
+        require(isinstance(values, list) and len(values) <= 100, "Invalid create inventory page")
+        page_values = cast(list[object], values)
+        for value in page_values:
+            require(isinstance(value, dict), "Invalid create inventory record")
+            record = cast(JSONObject, value)
+            identity = positive(record.get("id"), "inventory ID")
+            require(identity not in seen, "Duplicate create inventory ID")
+            seen.add(identity)
+            records.append(record)
+        return page_values
+
+    @staticmethod
+    def _link_values(header: bytes) -> list[bytes]:
+        """Return the sole Link header value, if the page sent one."""
+        links = [line.split(b":", 1)[1].strip() for line in header.splitlines()
+                 if line.lower().startswith(b"link:")]
+        require(len(links) <= 1, "Duplicate pagination header")
+        return links
+
+    def _next_pages(self, links: list[bytes], path: str, page: int) -> list[int]:
+        """Resolve the explicit next page announced by a validated Link header."""
+        next_pages: list[int] = []
+        if not links:
+            return next_pages
+        for link in links[0].decode("ascii").split(","):
+            match = re.fullmatch(r'\s*<([^<>]+)>;\s*rel="(next|prev|first|last)"\s*', link)
+            require(match is not None, "Invalid create pagination link")
+            if match[2] == "next":
+                self._require_next_target(match[1], path, page)
+                next_pages.append(page + 1)
+        require(len(next_pages) <= 1, "Duplicate next-page link")
+        return next_pages
+
+    def _require_next_target(self, target_url: str, path: str, page: int) -> None:
+        """Accept only the canonical next page or a pinned repository-ID path."""
+        target = urlsplit(target_url)
+        require(target.scheme == "https" and target.netloc == "api.github.com"
+                and not target.fragment
+                and parse_qs(target.query, strict_parsing=True, keep_blank_values=True)
+                == {"per_page": ["100"], "page": [str(page + 1)]},
+                "Unexpected create pagination target")
+        if target.path != f"/repos/{self.repo}/{path}":
+            numeric = re.fullmatch(
+                r"/repositories/([1-9][0-9]*)/" + re.escape(path), target.path
+            )
+            require(numeric is not None, "Unexpected create pagination path")
+            require(numeric is not None and int(numeric[1]) == self._repository_identity(),
+                    "Create pagination repository ID changed")
+
+    def _repository_identity(self) -> int:
+        """Read and pin the repository ID used by numeric pagination paths."""
+        if self.repository_id is None:
+            info = self.json("")
+            require(isinstance(info, dict), "Invalid readback repository metadata")
+            info = cast(JSONObject, info)
+            name, identity = info.get("full_name"), info.get("id")
+            require(isinstance(name, str) and bool(REPO_RE.fullmatch(name))
+                    and name.casefold() == self.repo.casefold()
+                    and type(identity) is int and identity > 0,
+                    "Create readback repository identity changed")
+            self.repository_id = cast(int, identity)
+        return self.repository_id
 
 
 def require(condition: object, message: str) -> None:
