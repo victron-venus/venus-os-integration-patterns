@@ -1,6 +1,7 @@
+# Regenerate with uv pip compile requirements-build.in --generate-hashes --universal --python-version=3.14 --output-file=requirements-build.txt
 meson-python==0.22.1
 meson==1.12.1
 ninja==1.13.2
-patchelf==0.19.1.0 ; sys_platform == "linux"
-setuptools==84.0.0
+patchelf==0.19.3.0 ; sys_platform == "linux"
+setuptools==84.2.1
 wheel==0.48.0
