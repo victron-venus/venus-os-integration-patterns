@@ -15,3 +15,5 @@ __pycache__/
 .fuzz-venv/
 .fuzz-results/
 release-dist/
+A*S.md
+AGENTS.md
