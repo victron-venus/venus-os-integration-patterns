@@ -78,7 +78,7 @@
     "scripts/workflow_contracts.py",
     "scripts/write_binary_build_metadata.py",
     "scripts/write_web_build_metadata.py",
-    "tests/fixtures/scorecard-v5.6.0.json",
+    "tests/fixtures/scorecard-v5.7.0.json",
     "tests/test_validate_scorecard_json.py",
     "tests/test_value_conversion.py"
   ]
