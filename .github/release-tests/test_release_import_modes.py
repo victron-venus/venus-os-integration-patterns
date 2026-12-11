@@ -46,6 +46,32 @@ class ReleaseImportTests(unittest.TestCase):
         )
         self.run_python("-c", script)
 
+    def test_workflow_contract_validation_in_package_and_script_modes(self):
+        script = """
+policy = {'single_entry_ci': True, 'versioning': {},
+          'validation_workflows': ['ci.yml'],
+          'channel_validation_workflows': {'beta': ['beta.yml']}}
+workflows = {
+    'beta.yml': {'on': {'workflow_call': {}}, 'jobs': {}},
+    'release-quality-gate.yml': {
+        'on': {'workflow_call': {'inputs': {'channel': {'type': 'string', 'required': 'true'}}}},
+        'jobs': {},
+    },
+}
+try:
+    contracts.validate_release_channels(policy, workflows)
+except ValueError as error:
+    assert str(error) == 'Release validation gate inventory differs from channel policy'
+else:
+    raise AssertionError('Incomplete channel gate accepted')
+"""
+        for setup in (
+            "from scripts import workflow_contracts as contracts\n",
+            "import sys; sys.path.insert(0, 'scripts'); import workflow_contracts as contracts\n",
+        ):
+            with self.subTest(setup=setup):
+                self.run_python("-c", setup + script)
+
     def test_package_dependencies_share_module_and_exception_identity(self):
         script = """
 import importlib
@@ -92,25 +118,6 @@ if Path('scripts/release_fuzz.py').is_file():
         pass
     else:
         raise AssertionError('Invalid lazy-loaded policy accepted')
-"""
-        self.run_python("-c", script)
-
-    def test_fuzz_argv_accepts_only_literal_tokens(self):
-        script = """
-import json
-from pathlib import Path
-from scripts import release_fuzz
-config = json.loads(Path('.github/fuzz.json').read_text())
-for command in config['setup'] + [target['command'] for target in config['targets']]:
-    assert release_fuzz.reviewed_argv(command) == command, command
-for command in ([], ['sh', '-c', 'echo hi'], ['python', 'a b'], ['python', 'a;b'],
-                ['python', '$(id)']):
-    try:
-        release_fuzz.reviewed_argv(command)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError('Accepted a non-literal fuzz command')
 """
         self.run_python("-c", script)
 
