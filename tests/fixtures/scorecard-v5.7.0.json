@@ -1,0 +1,294 @@
+{
+ "date": "2026-12-10T18:54:11Z",
+ "repo": {
+  "name": "github.com/owner/project",
+  "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+ },
+ "scorecard": {
+  "version": "v5.7.0",
+  "commit": "d7552fb3cdc05e9f6426177d3328887304fce554"
+ },
+ "score": 8.7,
+ "checks": [
+  {
+   "details": null,
+   "score": 10,
+   "reason": "30 commit(s) and 0 issue activity found in the last 90 days -- score normalized to 10",
+   "name": "Maintained",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained",
+    "short": "Determines if the project is \"actively maintained\"."
+   }
+  },
+  {
+   "details": null,
+   "score": 8,
+   "reason": "Found 17/21 approved changesets -- score normalized to 8",
+   "name": "Code-Review",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
+    "short": "Determines if the project requires human code review before pull requests (aka merge requests) are merged."
+   }
+  },
+  {
+   "details": [
+    "Info: security policy file detected: SECURITY.md:1",
+    "Info: Found linked content: SECURITY.md:1",
+    "Info: Found disclosure, vulnerability, and/or timelines in security policy: SECURITY.md:1",
+    "Info: Found text in security policy: SECURITY.md:1"
+   ],
+   "score": 10,
+   "reason": "security policy file detected",
+   "name": "Security-Policy",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#security-policy",
+    "short": "Determines if the project has published a security policy."
+   }
+  },
+  {
+   "details": [
+    "Warn: no GitHub/GitLab publishing workflow detected."
+   ],
+   "score": -1,
+   "reason": "packaging workflow not detected",
+   "name": "Packaging",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#packaging",
+    "short": "Determines if the project is published as a package that others can easily download, install, easily update, and uninstall."
+   }
+  },
+  {
+   "details": null,
+   "score": 10,
+   "reason": "no dangerous workflow patterns detected",
+   "name": "Dangerous-Workflow",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#dangerous-workflow",
+    "short": "Determines if the project's GitHub Action workflows avoid dangerous patterns."
+   }
+  },
+  {
+   "details": [
+    "Info: detected update tool: RenovateBot: renovate.json:1"
+   ],
+   "score": 10,
+   "reason": "update tool detected",
+   "name": "Dependency-Update-Tool",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#dependency-update-tool",
+    "short": "Determines if the project uses a dependency update tool."
+   }
+  },
+  {
+   "details": null,
+   "score": 10,
+   "reason": "no binaries found in the repo",
+   "name": "Binary-Artifacts",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#binary-artifacts",
+    "short": "Determines if the project has generated executable (binary) artifacts in the source repository."
+   }
+  },
+  {
+   "details": [
+    "Info:  34 out of  34 GitHub-owned GitHubAction dependencies pinned",
+    "Info:  23 out of  23 third-party GitHubAction dependencies pinned",
+    "Info:   1 out of   1 containerImage dependencies pinned",
+    "Info:   5 out of   5 pipCommand dependencies pinned"
+   ],
+   "score": 10,
+   "reason": "all dependencies are pinned",
+   "name": "Pinned-Dependencies",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#pinned-dependencies",
+    "short": "Determines if the project has declared and pinned the dependencies of its build process."
+   }
+  },
+  {
+   "details": [
+    "Info: jobLevel 'contents' permission set to 'read': .github/workflows/auto-approve.yml:20",
+    "Info: jobLevel 'contents' permission set to 'read': .github/workflows/auto-merge.yml:22",
+    "Info: jobLevel 'actions' permission set to 'read': .github/workflows/codeql.yml:24",
+    "Info: jobLevel 'contents' permission set to 'read': .github/workflows/codeql.yml:25",
+    "Warn: jobLevel 'security-events' permission set to 'write': .github/workflows/quality-gate.yml:58",
+    "Info: jobLevel 'contents' permission set to 'read': .github/workflows/quality-gate.yml:56",
+    "Info: jobLevel 'actions' permission set to 'read': .github/workflows/quality-gate.yml:57",
+    "Info: jobLevel 'contents' permission set to 'read': .github/workflows/quality-gate.yml:65",
+    "Info: jobLevel 'actions' permission set to 'read': .github/workflows/quality-gate.yml:66",
+    "Info: jobLevel 'contents' permission set to 'read': .github/workflows/quality-gate.yml:47",
+    "Warn: jobLevel 'actions' permission set to 'write': .github/workflows/quality-gate.yml:48",
+    "Warn: jobLevel 'contents' permission set to 'write': .github/workflows/release-pipeline.yml:232",
+    "Info: jobLevel 'actions' permission set to 'read': .github/workflows/release-pipeline.yml:233",
+    "Info: jobLevel 'contents' permission set to 'read': .github/workflows/release-pipeline.yml:278",
+    "Warn: jobLevel 'contents' permission set to 'write': .github/workflows/release-pipeline.yml:209",
+    "Info: jobLevel 'actions' permission set to 'read': .github/workflows/release-pipeline.yml:210",
+    "Warn: jobLevel 'contents' permission set to 'write': .github/workflows/release-pipeline.yml:101",
+    "Info: jobLevel 'actions' permission set to 'read': .github/workflows/release-pipeline.yml:102",
+    "Info: jobLevel 'contents' permission set to 'read': .github/workflows/release-pipeline.yml:110",
+    "Info: jobLevel 'actions' permission set to 'read': .github/workflows/release-pipeline.yml:111",
+    "Warn: jobLevel 'security-events' permission set to 'write': .github/workflows/release-pipeline.yml:112",
+    "Info: jobLevel 'contents' permission set to 'read': .github/workflows/release-pipeline.yml:119",
+    "Info: jobLevel 'actions' permission set to 'read': .github/workflows/release-pipeline.yml:120",
+    "Warn: jobLevel 'contents' permission set to 'write': .github/workflows/release-pipeline.yml:165",
+    "Info: jobLevel 'actions' permission set to 'read': .github/workflows/release-pipeline.yml:166",
+    "Info: jobLevel 'contents' permission set to 'read': .github/workflows/scorecards.yml:28",
+    "Info: jobLevel 'actions' permission set to 'read': .github/workflows/scorecards.yml:29",
+    "Info: jobLevel 'issues' permission set to 'read': .github/workflows/scorecards.yml:31",
+    "Info: jobLevel 'pull-requests' permission set to 'read': .github/workflows/scorecards.yml:32",
+    "Info: jobLevel 'checks' permission set to 'read': .github/workflows/scorecards.yml:34",
+    "Info: jobLevel 'actions' permission set to 'read': .github/workflows/scorecards.yml:85",
+    "Info: jobLevel 'contents' permission set to 'read': .github/workflows/scorecards.yml:84",
+    "Warn: jobLevel 'actions' permission set to 'write': .github/workflows/validate.yml:13",
+    "Info: jobLevel 'contents' permission set to 'read': .github/workflows/validate.yml:12",
+    "Info: topLevel 'contents' permission set to 'read': .github/workflows/auto-approve.yml:12",
+    "Info: topLevel 'contents' permission set to 'read': .github/workflows/auto-merge.yml:15",
+    "Info: topLevel 'contents' permission set to 'read': .github/workflows/codeql.yml:17",
+    "Info: found token with 'none' permissions: .github/workflows/coderabbit-autofix.yml:1",
+    "Info: found token with 'none' permissions: .github/workflows/coderabbit-review.yml:1",
+    "Info: topLevel 'contents' permission set to 'read': .github/workflows/dependency-review.yml:14",
+    "Info: topLevel 'contents' permission set to 'read': .github/workflows/quality-gate.yml:16",
+    "Info: topLevel 'contents' permission set to 'read': .github/workflows/release-build.yml:16",
+    "Info: topLevel 'actions' permission set to 'read': .github/workflows/release-build.yml:17",
+    "Info: topLevel 'contents' permission set to 'read': .github/workflows/release-pipeline.yml:35",
+    "Info: topLevel 'contents' permission set to 'read': .github/workflows/scorecards.yml:19",
+    "Info: topLevel 'contents' permission set to 'read': .github/workflows/validate.yml:6"
+   ],
+   "score": 10,
+   "reason": "GitHub workflow tokens follow principle of least privilege",
+   "name": "Token-Permissions",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#token-permissions",
+    "short": "Determines if the project's workflows follow the principle of least privilege."
+   }
+  },
+  {
+   "details": null,
+   "score": 5,
+   "reason": "badge detected: Passing",
+   "name": "CII-Best-Practices",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices",
+    "short": "Determines if the project has an OpenSSF (formerly CII) Best Practices Badge."
+   }
+  },
+  {
+   "details": null,
+   "score": 10,
+   "reason": "0 existing vulnerabilities detected",
+   "name": "Vulnerabilities",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities",
+    "short": "Determines if the project has open, known unfixed vulnerabilities."
+   }
+  },
+  {
+   "details": [
+    "Warn: release artifact v0.1.7-beta.8 not signed: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/470591150",
+    "Warn: release artifact v0.1.7-beta.7 not signed: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/470008550",
+    "Warn: release artifact v0.1.7-beta.6 not signed: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/469565799",
+    "Warn: release artifact v0.1.7-beta.5 not signed: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/467117504",
+    "Warn: release artifact v0.1.7-beta.4 not signed: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/462893668",
+    "Warn: release artifact v0.1.7-beta.8 is not immutable: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/470591150",
+    "Warn: release artifact v0.1.7-beta.7 is not immutable: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/470008550",
+    "Warn: release artifact v0.1.7-beta.6 is not immutable: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/469565799",
+    "Warn: release artifact v0.1.7-beta.5 is not immutable: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/467117504",
+    "Warn: release artifact v0.1.7-beta.4 is not immutable: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/462893668",
+    "Warn: release artifact v0.1.7-beta.8 does not have provenance: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/470591150",
+    "Warn: release artifact v0.1.7-beta.7 does not have provenance: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/470008550",
+    "Warn: release artifact v0.1.7-beta.6 does not have provenance: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/469565799",
+    "Warn: release artifact v0.1.7-beta.5 does not have provenance: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/467117504",
+    "Warn: release artifact v0.1.7-beta.4 does not have provenance: https://api.github.com/repos/victron-venus/venus-os-integration-patterns/releases/462893668"
+   ],
+   "score": 0,
+   "reason": "Project has not signed or included provenance with any releases.",
+   "name": "Signed-Releases",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#signed-releases",
+    "short": "Determines if the project cryptographically signs release artifacts."
+   }
+  },
+  {
+   "details": [
+    "Info: PythonAtherisFuzzer integration found: fuzz/fuzz_conversion.py:7",
+    "Info: PythonAtherisFuzzer integration found: scripts/fuzz_python_preflight.py:71"
+   ],
+   "score": 10,
+   "reason": "project is fuzzed",
+   "name": "Fuzzing",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#fuzzing",
+    "short": "Determines if the project uses fuzzing."
+   }
+  },
+  {
+   "details": [
+    "Info: 'allow deletion' disabled on branch 'main'",
+    "Info: 'force pushes' disabled on branch 'main'",
+    "Warn: 'branch protection settings apply to administrators' is disabled on branch 'main'",
+    "Info: 'stale review dismissal' is required to merge on branch 'main'",
+    "Warn: required approving review count is 1 on branch 'main'",
+    "Warn: codeowners review is required - but no codeowners file found in repo",
+    "Info: 'last push approval' is required to merge on branch 'main'",
+    "Info: 'up-to-date branches' is required to merge on branch 'main'",
+    "Info: status check found to merge onto on branch 'main'",
+    "Info: PRs are required in order to make changes on branch 'main'"
+   ],
+   "score": 8,
+   "reason": "branch protection is not maximal on development and all release branches",
+   "name": "Branch-Protection",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#branch-protection",
+    "short": "Determines if the default and release branches are protected with GitHub's branch protection settings."
+   }
+  },
+  {
+   "details": [
+    "Info: SAST configuration detected: CodeQL",
+    "Info: all commits (27) are checked with a SAST tool"
+   ],
+   "score": 10,
+   "reason": "SAST tool is run on all commits",
+   "name": "SAST",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#sast",
+    "short": "Determines if the project uses static code analysis."
+   }
+  },
+  {
+   "details": [
+    "Info: project has a license file: LICENSE:0",
+    "Info: FSF or OSI recognized license: MIT License: LICENSE:0"
+   ],
+   "score": 10,
+   "reason": "license file detected",
+   "name": "License",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#license",
+    "short": "Determines if the project has defined a license."
+   }
+  },
+  {
+   "details": [
+    "Info: found contributions from: victron-venus"
+   ],
+   "score": 3,
+   "reason": "project has 1 contributing companies or organizations -- score normalized to 3",
+   "name": "Contributors",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#contributors",
+    "short": "Determines if the project has a set of contributors from multiple organizations (e.g., companies)."
+   }
+  },
+  {
+   "details": null,
+   "score": 10,
+   "reason": "18 out of 18 merged PRs checked by a CI test -- score normalized to 10",
+   "name": "CI-Tests",
+   "documentation": {
+    "url": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
+    "short": "Determines if the project runs tests before pull requests are merged."
+   }
+  }
+ ],
+ "metadata": null
+}
