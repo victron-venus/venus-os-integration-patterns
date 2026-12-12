@@ -62,5 +62,8 @@
     "always_validate_workflows": [
       "codeql.yml"
     ]
+  },
+  "release_concurrency": {
+    "queue": "single"
   }
 }
