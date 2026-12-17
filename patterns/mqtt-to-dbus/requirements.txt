@@ -265,5 +265,5 @@ pycairo==1.29.2 \
     --hash=sha256:fc75fca130e8f9b3d1548b322b0b79b149f482478d1b70e771c66c4dfc654d4f
     # via pygobject
 
-pygobject==3.58.1 \
-    --hash=sha256:4c80598ade17fbaa7798e01a25d0bf29ce109740786026a074c5c62bb3e79d23
+PyGObject==3.58.2 \
+    --hash=sha256:8247a76cf09b259e604d2d57320aecd5f4e904c20ce85604030f8678e3ea49e9
